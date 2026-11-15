@@ -75,6 +75,7 @@ The suggested flat paths `/optimizer/generate|validate|simulate` are namespaced 
 | `POST /validate-edit` | `POST /api/timetables/validate` |
 | `POST /add` | `POST /api/timetables` |
 | `GET /get-timetables/{user_id}` | `GET /api/timetables` |
+| `GET /get-timetable/{id}` | `GET /api/timetables/:id` |
 | `PUT /update-timetable/{id}` | `PUT /api/timetables/:id` (new version) |
 | `DELETE /delete-timetable/{id}` | `DELETE /api/timetables/:id` (soft) |
 

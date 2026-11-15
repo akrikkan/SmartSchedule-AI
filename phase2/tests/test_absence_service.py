@@ -1,0 +1,291 @@
+
+"""Phase 2A tests for teacher absence management.
+
+All test data is synthetic.
+Tests use InMemoryRepository only.
+No live database writes are performed.
+"""
+
+import unittest
+
+from phase1.database.repository import InMemoryRepository
+from phase2.services.absence_service import AbsenceService
+
+
+TENANT = "kankeyanodai_al_aqsha"
+TIMETABLE = "tt_alaqsha_2026_main"
+VERSION = "ver_alaqsha_2026_base"
+TEST_DATE = "2026-11-16"  # Monday
+
+
+class AbsenceServiceTests(unittest.TestCase):
+
+    def setUp(self):
+        self.repo = InMemoryRepository(tenant_id=TENANT)
+
+        self.service = AbsenceService(
+            repository=self.repo,
+            tenant_id=TENANT,
+            timetable_id=TIMETABLE,
+            base_version_id=VERSION,
+        )
+
+        self._add_teacher("T_ABSENT_1")
+
+        self.lesson_one = self._create_lesson(
+            lesson_id="LESSON_001",
+            teacher_id="T_ABSENT_1",
+            class_id="10A",
+        )
+
+        # Insert base lessons before registering the immutable version.
+        self.repo.insert_one("timetable_lessons", self.lesson_one)
+
+        self._add_base_version()
+
+    # ---------------------------------------------------------
+    # Test helpers
+    # ---------------------------------------------------------
+
+    def _add_teacher(
+        self,
+        teacher_id,
+        active=True,
+        is_placeholder=False,
+    ):
+        self.repo.insert_one(
+            "teachers",
+            {
+                "tenant_id": TENANT,
+                "teacher_id": teacher_id,
+                "name": teacher_id,
+                "normalized_name": teacher_id.lower(),
+                "active": active,
+                "is_placeholder": is_placeholder,
+            },
+        )
+
+    def _create_lesson(
+        self,
+        lesson_id,
+        teacher_id,
+        class_id,
+    ):
+        return {
+            "tenant_id": TENANT,
+            "lesson_id": lesson_id,
+            "timetable_id": TIMETABLE,
+            "version_id": VERSION,
+            "teacher_id": teacher_id,
+            "day": "Monday",
+            "period_index": 1,
+            "period_label": "P1",
+            "period_time": "07:40 - 08:25",
+            "classes": [class_id],
+            "subjects": ["ENG"],
+            "is_group_or_parallel": False,
+            "is_temporary_replacement": False,
+        }
+
+    def _add_base_version(self):
+        self.repo.insert_one(
+            "timetable_versions",
+            {
+                "tenant_id": TENANT,
+                "version_id": VERSION,
+                "timetable_id": TIMETABLE,
+                "version_no": 1,
+                "version_name": "Original Base Timetable",
+                "kind": "base",
+                "is_immutable": True,
+                "source_hash": "synthetic-test-hash",
+                "created_by": "TEST_ADMIN",
+                "note": "Synthetic test version",
+            },
+        )
+
+    # ---------------------------------------------------------
+    # Test 1: Record absence and identify affected lesson
+    # ---------------------------------------------------------
+
+    def test_record_absence_identifies_affected_lesson(self):
+        result = self.service.record_absence(
+            absence_date=TEST_DATE,
+            teacher_id="T_ABSENT_1",
+            recorded_by="ADMIN_001",
+            reason="Medical leave",
+        )
+
+        self.assertEqual(result["affected_lesson_count"], 1)
+
+        self.assertEqual(
+            result["absence"].affected_lesson_ids,
+            ["LESSON_001"],
+        )
+
+        self.assertEqual(
+            result["absence"].status,
+            "RECORDED",
+        )
+
+        self.assertEqual(
+            result["affected_lessons"][0]["lesson_id"],
+            "LESSON_001",
+        )
+
+        self.assertEqual(
+            self.repo.count_documents("teacher_absences"),
+            1,
+        )
+
+    # ---------------------------------------------------------
+    # Test 2: Duplicate active absence is rejected
+    # ---------------------------------------------------------
+
+    def test_duplicate_absence_is_rejected(self):
+        self.service.record_absence(
+            absence_date=TEST_DATE,
+            teacher_id="T_ABSENT_1",
+            recorded_by="ADMIN_001",
+        )
+
+        with self.assertRaises(ValueError):
+            self.service.record_absence(
+                absence_date=TEST_DATE,
+                teacher_id="T_ABSENT_1",
+                recorded_by="ADMIN_001",
+            )
+
+        self.assertEqual(
+            self.repo.count_documents("teacher_absences"),
+            1,
+        )
+
+    # ---------------------------------------------------------
+    # Test 3: Weekend absence is rejected
+    # ---------------------------------------------------------
+
+    def test_weekend_absence_is_rejected(self):
+        with self.assertRaises(ValueError):
+            self.service.record_absence(
+                absence_date="2026-11-14",
+                teacher_id="T_ABSENT_1",
+                recorded_by="ADMIN_001",
+            )
+
+        self.assertEqual(
+            self.repo.count_documents("teacher_absences"),
+            0,
+        )
+
+    # ---------------------------------------------------------
+    # Test 4: Unknown teacher is rejected
+    # ---------------------------------------------------------
+
+    def test_unknown_teacher_is_rejected(self):
+        with self.assertRaises(ValueError):
+            self.service.record_absence(
+                absence_date=TEST_DATE,
+                teacher_id="UNKNOWN_TEACHER",
+                recorded_by="ADMIN_001",
+            )
+
+        self.assertEqual(
+            self.repo.count_documents("teacher_absences"),
+            0,
+        )
+
+    # ---------------------------------------------------------
+    # Test 5: Inactive teacher is rejected
+    # ---------------------------------------------------------
+
+    def test_inactive_teacher_is_rejected(self):
+        self._add_teacher(
+            "T_INACTIVE",
+            active=False,
+        )
+
+        with self.assertRaises(ValueError):
+            self.service.record_absence(
+                absence_date=TEST_DATE,
+                teacher_id="T_INACTIVE",
+                recorded_by="ADMIN_001",
+            )
+
+    # ---------------------------------------------------------
+    # Test 6: Placeholder teacher is rejected
+    # ---------------------------------------------------------
+
+    def test_placeholder_teacher_is_rejected(self):
+        self._add_teacher(
+            "T_PLACEHOLDER",
+            is_placeholder=True,
+        )
+
+        with self.assertRaises(ValueError):
+            self.service.record_absence(
+                absence_date=TEST_DATE,
+                teacher_id="T_PLACEHOLDER",
+                recorded_by="ADMIN_001",
+            )
+
+    # ---------------------------------------------------------
+    # Test 7: Original timetable remains unchanged
+    # ---------------------------------------------------------
+
+    def test_original_timetable_remains_unchanged(self):
+        before = self.repo.find_one(
+            "timetable_lessons",
+            {
+                "tenant_id": TENANT,
+                "lesson_id": "LESSON_001",
+            },
+        )
+
+        self.service.record_absence(
+            absence_date=TEST_DATE,
+            teacher_id="T_ABSENT_1",
+            recorded_by="ADMIN_001",
+        )
+
+        after = self.repo.find_one(
+            "timetable_lessons",
+            {
+                "tenant_id": TENANT,
+                "lesson_id": "LESSON_001",
+            },
+        )
+
+        self.assertEqual(before, after)
+
+    # ---------------------------------------------------------
+    # Test 8: Teacher with no lessons can still be marked absent
+    # ---------------------------------------------------------
+
+    def test_absence_without_affected_lessons(self):
+        self._add_teacher("T_ABSENT_2")
+
+        result = self.service.record_absence(
+            absence_date=TEST_DATE,
+            teacher_id="T_ABSENT_2",
+            recorded_by="ADMIN_001",
+        )
+
+        self.assertEqual(
+            result["affected_lesson_count"],
+            0,
+        )
+
+        self.assertEqual(
+            result["absence"].affected_lesson_ids,
+            [],
+        )
+
+        self.assertIn(
+            "No affected lessons found",
+            result["message"],
+        )
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

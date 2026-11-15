@@ -77,6 +77,7 @@ web_modules/
 
 # Next.js build output
 .next
+.test-build/
 out
 
 # Nuxt.js build / generate output
@@ -175,3 +176,31 @@ coverage/
 # Pipenv/Poetry
 Pipfile.lock
 poetry.lock
+
+# Private school timetable source data
+phase1/source/
+phase1/reports/mongodb-inventory.json
+phase1/reports/mongodb-inventory.md
+phase1/reports/original-class-timetable-projection.json
+phase1/reports/original-teacher-timetable-data.json
+
+# Private extracted timetable data and school analysis
+phase1/reports/pdf_text_extraction_full.txt
+phase1/reports/pdf_text_extraction_raw.txt
+phase1/reports/phase1d-timetable-analysis.json
+phase1/reports/phase1d-timetable-summary.json
+phase1/reports/2026-original-timetable-analysis.md
+phase1/reports/phase1d-final-verification.md
+
+# Private school timetable analysis reports
+phase1/reports/2026-class-timetable-analysis.md
+phase1/reports/2026-class-timetable-workbook-analysis.md
+
+# Local-only authentication debugging component
+frontend/app/components/ClerkTokenDebug.tsx
+
+# Local-only Phase 2L backups
+/Phase2L_Backup/
+/Phase2L_Source.zip
+/legacy/backend-fastapi/routers/phase2.py.backup
+/phase2/services/admin_management_service.py.broken-before-restore

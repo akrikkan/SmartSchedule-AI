@@ -8,7 +8,7 @@
 |---|---|---|---|
 | 1 | ZIP audit | done | – |
 | 2 | These design documents | you approve them | – |
-| 3 | Next.js frontend (TypeScript, Tailwind, shadcn). Move current code to `legacy/`. Port auth pages, timetable wizard, edit/display, dashboard against the **existing FastAPI API** through one API layer | every legacy feature works in Next.js against FastAPI | `next build`, lint, manual wizard run-through |
+| 3 | Next.js frontend (TypeScript, Tailwind, shadcn). Move current code to `legacy/`. Port auth pages, timetable wizard, edit/display, dashboard against the **existing FastAPI API** through one API layer; add the owner-scoped read-only legacy GET-by-id route needed by App Router detail pages | every legacy feature works in Next.js against FastAPI | `next build`, lint, manual wizard run-through, owner-scope API tests |
 | 4 | NestJS skeleton with module layout; timetable CRUD + proxy to Python; optimizer service created from `generator.py` | frontend base URL switched to NestJS; legacy 9 solver/validation tests pass in `ai-services/timetable-optimizer` | Jest, pytest, contract tests |
 | 5 | Clerk guard, `users`/roles, throttling, audit interceptor, DTO whitelist | port of the 16 Step 1 auth tests passes | Jest e2e with signed test tokens |
 | 6 | Academic model, importer (dry-run first), `smartschedule` DB | dry-run report reviewed and approved by you before `--commit` | importer unit tests on fixtures |

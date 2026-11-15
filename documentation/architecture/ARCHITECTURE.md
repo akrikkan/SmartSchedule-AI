@@ -181,10 +181,10 @@ Real Clerk and real MongoDB testing is required before any "production ready" cl
 | D7 | Face frames go browser → NestJS → Python, never stored or sent to n8n | approved |
 | D8 | Phase 3 frontend calls legacy FastAPI via one API layer; Phase 4 switches to NestJS | approved |
 | D9 | Single-school deployment; legacy `ownerId` retained | approved |
-| D10 | New database `smartschedule`; legacy `timetableDB` left untouched as import source and rollback | **proposed** |
-| D11 | Attendance verification is 1:1 for the logged-in teacher by default; kiosk 1:N later | **proposed** |
-| D12 | v1 replacement = teacher substitution only; lessons are not moved between periods or rooms | **proposed** |
-| D13 | Optimizer paths are namespaced (`/optimizer/timetable/*`, `/optimizer/replacements/*`) | **proposed** |
+| D10 | New database `smartschedule`; legacy `timetableDB` left untouched as import source and rollback | approved |
+| D11 | Attendance verification is 1:1 for the logged-in teacher by default; kiosk 1:N later | approved |
+| D12 | v1 replacement = teacher substitution only; lessons are not moved between periods or rooms | approved |
+| D13 | Optimizer paths are namespaced (`/optimizer/timetable/*`, `/optimizer/replacements/*`) | approved |
 
 ## 12. Known limitations (stated up front)
 
