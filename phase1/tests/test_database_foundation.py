@@ -313,6 +313,22 @@ class TestDatabaseFoundation(unittest.TestCase):
         with self.assertRaises(LiveDatabaseWriteProhibitedError):
             LiveDatabaseGuard.assert_write_permitted("smartschedule")
 
+    def test_timetable_import_preserves_raw_evidence(self) -> None:
+        importer = DryRunImporter(repository=self.repo, tenant_id="test_tenant")
+        importer.run_dry_run_import(pdf_json_path=PDF_JSON_PATH)
+
+        lessons = self.repo.find(
+            "timetable_lessons",
+            {
+                "teacher_id": "MISS.N.NILOJINI",
+                "day": "Monday",
+                "period_index": 6,
+            },
+        )
+
+        self.assertEqual(len(lessons), 1)
+        self.assertEqual(lessons[0]["raw_evidence"], "4 ENG")
+
     def test_dry_run_import_pipeline_execution(self) -> None:
         self.assertTrue(PDF_JSON_PATH.exists(), f"Missing {PDF_JSON_PATH}")
         self.assertTrue(EXCEL_PATH.exists(), f"Missing {EXCEL_PATH}")

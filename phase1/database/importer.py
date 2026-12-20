@@ -203,7 +203,7 @@ class DryRunImporter:
                     if slot.get("category") == "ASSIGNED" and slot.get("classes"):
                         classes = slot.get("classes", [])
                         subjects = slot.get("subjects", [])
-                        evidence = slot.get("evidence", "")
+                        evidence = slot.get("raw_evidence", slot.get("evidence", ""))
                         is_group = bool(slot.get("is_group_or_parallel", False))
 
                         for c in classes:
