@@ -138,25 +138,7 @@ class AbsenceService:
             )
 
         # --------------------------------------------------
-        # 5. Prevent duplicate active absence records.
-        # --------------------------------------------------
-        existing = self.repo.find_one(
-            "teacher_absences",
-            {
-                "tenant_id": self.tenant_id,
-                "date": normalized_date,
-                "teacher_id": teacher_id,
-            },
-        )
-
-        if existing and existing.get("status") != "CANCELLED":
-            raise ValueError(
-                "An absence record already exists for this "
-                "teacher and date."
-            )
-
-        # --------------------------------------------------
-        # 6. Find affected lessons from the original timetable.
+        # 5. Find affected lessons from the original timetable.
         # --------------------------------------------------
         lessons = self.repo.find(
             "timetable_lessons",
@@ -177,7 +159,7 @@ class AbsenceService:
         ]
 
         # --------------------------------------------------
-        # 7. Create a separate absence record.
+        # 6. Create a separate absence record.
         # --------------------------------------------------
         absence = TeacherAbsenceDoc(
             tenant_id=self.tenant_id,
@@ -192,15 +174,31 @@ class AbsenceService:
             created_at=datetime.now(timezone.utc).isoformat(),
         )
 
-        # Store only in the teacher_absences collection.
-        # Do not update or delete original timetable lessons.
-        self.repo.insert_one(
-            "teacher_absences",
-            absence,
-        )
+        # Keep duplicate validation and insertion atomic.
+        with self.repo.atomic():
+            existing = self.repo.find(
+                "teacher_absences",
+                {
+                    "tenant_id": self.tenant_id,
+                    "date": normalized_date,
+                    "teacher_id": teacher_id,
+                },
+            )
+
+            if any(record.get("status") != "CANCELLED" for record in existing):
+                raise ValueError(
+                    "An absence record already exists for this "
+                    "teacher and date."
+                )
+
+            # Do not update or delete original timetable lessons.
+            self.repo.insert_one(
+                "teacher_absences",
+                absence,
+            )
 
         # --------------------------------------------------
-        # 8. Return the result.
+        # 7. Return the result.
         # --------------------------------------------------
         affected_count = len(affected_lesson_ids)
 

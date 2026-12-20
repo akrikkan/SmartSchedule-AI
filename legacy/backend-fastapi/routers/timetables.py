@@ -40,7 +40,7 @@ def _owned_filter(timetable_id: str, user: AuthUser) -> dict:
 
 
 @router.post("/generate", dependencies=[Depends(get_current_user)])
-async def generate_timetable(request: TimetableRequest):
+def generate_timetable(request: TimetableRequest):
     try:
         print(f"Received request: {request}")
         

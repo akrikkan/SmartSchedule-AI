@@ -1,7 +1,8 @@
 # Core FastAPI dependencies
 fastapi==0.111.0
 uvicorn==0.30.1
-pydantic==1.10.19         # ✅ Fixes python 3.12 compatibility while avoiding v2 build issues
+# Required by google-genai.
+pydantic>=2.12.5,<3
 python-multipart==0.0.9
 
 # Constraint Programming / Optimization
@@ -13,6 +14,9 @@ python-dotenv==1.0.1
 
 # Authentication (Clerk session-token verification)
 PyJWT[crypto]>=2.7,<3
+
+# Gemini AI integration
+google-genai>=3.6.1,<4
 
 # Timezone handling
 pytz==2024.1

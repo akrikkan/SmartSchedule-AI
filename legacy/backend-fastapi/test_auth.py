@@ -3,6 +3,9 @@
 NOT exercised here; it must be verified against a real Clerk instance."""
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
+from types import SimpleNamespace
 
 import jwt
 import mongomock
@@ -164,6 +167,67 @@ class TestOwnership(AuthTestBase):
         r = self.client.post("/generate", json=body, headers=hdr(make_token("user_a")))
         self.assertEqual(r.status_code, 200)
         self.assertEqual(r.json()["status"], "FEASIBLE")
+
+    def test_generate_does_not_block_health_endpoint(self):
+        body = {
+            "workingDays": 1,
+            "periods": 2,
+            "classes": ["10A"],
+            "subjects": ["Math"],
+            "userId": "user_a",
+            "teachers": [
+                {
+                    "name": "T1",
+                    "subjects": ["Math"],
+                    "mainSubject": "Math",
+                    "periods": [
+                        {
+                            "class_name": "10A",
+                            "subject": "Math",
+                            "noOfPeriods": 1,
+                        }
+                    ],
+                }
+            ],
+        }
+        solver_started = Event()
+        release_solver = Event()
+        original_generator = tt_router.generate_from_input
+
+        def blocking_generator(*args, **kwargs):
+            solver_started.set()
+            if not release_solver.wait(timeout=5):
+                raise TimeoutError("Test solver was not released.")
+            return (
+                SimpleNamespace(data={"10A": [["Math(T1)", "Free"]]}),
+                SimpleNamespace(data={"T1": [["Math - 10A", "Free"]]}),
+            )
+
+        tt_router.generate_from_input = blocking_generator
+
+        try:
+            with ThreadPoolExecutor(max_workers=2) as executor:
+                generate_future = executor.submit(
+                    self.client.post,
+                    "/generate",
+                    json=body,
+                    headers=hdr(make_token("user_a")),
+                )
+                self.assertTrue(solver_started.wait(timeout=5))
+                health_future = executor.submit(self.client.get, "/")
+
+                try:
+                    health_response = health_future.result(timeout=2)
+                finally:
+                    release_solver.set()
+
+                generate_response = generate_future.result(timeout=5)
+        finally:
+            tt_router.generate_from_input = original_generator
+            release_solver.set()
+
+        self.assertEqual(health_response.status_code, 200)
+        self.assertEqual(generate_response.status_code, 200)
 
     def test_generate_save_load_and_edit_validation_workflow(self):
         token_headers = hdr(make_token("user_a"))

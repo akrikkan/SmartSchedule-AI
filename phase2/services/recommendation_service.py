@@ -19,6 +19,10 @@ from datetime import datetime, timezone
 from uuid import uuid4
 
 
+class PendingRecommendationsExistError(ValueError):
+    """Raised when a date already has pending recommendations."""
+
+
 class RecommendationService:
     def __init__(self, repository, workflow_service):
         self.repository = repository
@@ -74,58 +78,70 @@ class RecommendationService:
 
         stored_recommendations = []
 
-        for recommendation in result.optimization_result.recommendations:
-
-            recommendation_data = self._to_dict(recommendation)
-
-            lesson_id = recommendation_data.get("lesson_id")
-
-            absence_id = result.absence_by_lesson_id.get(lesson_id)
-
-            if not absence_id:
-                raise ValueError(
-                    "Optimizer recommendation is not linked "
-                    "to a pending teacher absence."
-                )
-
-            if recommendation_data.get("date") != replacement_date:
-                raise ValueError(
-                    "Optimizer recommendation date mismatch."
-                )
-
-            record = {
-                "tenant_id": self.tenant_id,
-                "recommendation_id": f"rec_{uuid4().hex}",
-                "date": replacement_date,
-                "absence_id": absence_id,
-                "original_timetable_id": self.timetable_id,
-                "original_version_id": self.base_version_id,
-                "lesson_id": lesson_id,
-                "replacement_teacher_id": (
-                    recommendation_data["replacement_teacher_id"]
-                ),
-                "day_of_week": recommendation_data["day_of_week"],
-                "period_index": recommendation_data["period_index"],
-                "classes": list(recommendation_data["classes"]),
-                "subjects": list(recommendation_data["subjects"]),
-                "group_name": (
-                    recommendation_data.get("group_name") or "__ALL__"
-                ),
-                "score": float(recommendation_data.get("score") or 0),
-                "validation_reasons": list(
-                    recommendation_data.get("validation_reasons") or []
-                ),
-                "solver_status": result.optimization_result.solver_status,
-                "status": "PENDING",
-                "created_at": self._now(),
-            }
-
-            self.repository.insert_one(
+        with self.repository.atomic():
+            existing = self.repository.find(
                 "replacement_recommendations",
-                record,
+                {
+                    "tenant_id": self.tenant_id,
+                    "date": replacement_date,
+                    "status": "PENDING",
+                },
             )
 
-            stored_recommendations.append(record)
+            if existing:
+                raise PendingRecommendationsExistError(
+                    "Pending recommendations already exist for this date. "
+                    "Review or reject them before generating again."
+                )
+
+            for recommendation in result.optimization_result.recommendations:
+                recommendation_data = self._to_dict(recommendation)
+                lesson_id = recommendation_data.get("lesson_id")
+                absence_id = result.absence_by_lesson_id.get(lesson_id)
+
+                if not absence_id:
+                    raise ValueError(
+                        "Optimizer recommendation is not linked "
+                        "to a pending teacher absence."
+                    )
+
+                if recommendation_data.get("date") != replacement_date:
+                    raise ValueError(
+                        "Optimizer recommendation date mismatch."
+                    )
+
+                record = {
+                    "tenant_id": self.tenant_id,
+                    "recommendation_id": f"rec_{uuid4().hex}",
+                    "date": replacement_date,
+                    "absence_id": absence_id,
+                    "original_timetable_id": self.timetable_id,
+                    "original_version_id": self.base_version_id,
+                    "lesson_id": lesson_id,
+                    "replacement_teacher_id": (
+                        recommendation_data["replacement_teacher_id"]
+                    ),
+                    "day_of_week": recommendation_data["day_of_week"],
+                    "period_index": recommendation_data["period_index"],
+                    "classes": list(recommendation_data["classes"]),
+                    "subjects": list(recommendation_data["subjects"]),
+                    "group_name": (
+                        recommendation_data.get("group_name") or "__ALL__"
+                    ),
+                    "score": float(recommendation_data.get("score") or 0),
+                    "validation_reasons": list(
+                        recommendation_data.get("validation_reasons") or []
+                    ),
+                    "solver_status": result.optimization_result.solver_status,
+                    "status": "PENDING",
+                    "created_at": self._now(),
+                }
+
+                self.repository.insert_one(
+                    "replacement_recommendations",
+                    record,
+                )
+                stored_recommendations.append(record)
 
         return {
             "date": result.date,

@@ -1,9 +1,14 @@
 
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 from types import SimpleNamespace
 
 from phase1.database.repository import InMemoryRepository
-from phase2.services.recommendation_service import RecommendationService
+from phase2.services.recommendation_service import (
+    PendingRecommendationsExistError,
+    RecommendationService,
+)
 from phase2.services.replacement_optimizer import (
     RecommendedAssignment,
     OptimizationResult,
@@ -106,6 +111,36 @@ class RecommendationServiceTests(unittest.TestCase):
         self.assertEqual(
             recommendations[0]["status"],
             "PENDING",
+        )
+
+    def test_concurrent_generation_keeps_one_pending_set(self):
+        original_optimize = self.workflow.optimize_date
+        both_optimized = Barrier(2)
+
+        def synchronized_optimize(*args, **kwargs):
+            result = original_optimize(*args, **kwargs)
+            both_optimized.wait(timeout=5)
+            return result
+
+        self.workflow.optimize_date = synchronized_optimize
+
+        def generate():
+            try:
+                self.service.generate_recommendations(
+                    replacement_date="2026-11-16",
+                    candidate_teacher_ids=["teacher_002"],
+                )
+                return "created"
+            except PendingRecommendationsExistError:
+                return "already_pending"
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            results = list(executor.map(lambda _: generate(), range(2)))
+
+        self.assertCountEqual(results, ["created", "already_pending"])
+        self.assertEqual(
+            self.repository.count_documents("replacement_recommendations"),
+            1,
         )
 
     def test_recommendation_gets_unique_server_generated_id(self):

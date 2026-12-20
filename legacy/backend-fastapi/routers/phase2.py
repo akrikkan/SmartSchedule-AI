@@ -41,6 +41,9 @@ from phase2.bootstrap import (
     initialize_application,
     get_initialization_summary,
 )
+from phase2.services.recommendation_service import (
+    PendingRecommendationsExistError,
+)
 
 from phase2.models.absence import (
     AbsenceCreateRequest,
@@ -393,6 +396,12 @@ def generate_recommendations(
         )
 
         return jsonable_encoder(result)
+
+    except PendingRecommendationsExistError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail=str(exc),
+        )
 
     except ValueError as exc:
         _handle_service_error(exc)

@@ -7,6 +7,9 @@ No live database writes are performed.
 """
 
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from threading import Barrier
 
 from phase1.database.repository import InMemoryRepository
 from phase2.services.absence_service import AbsenceService
@@ -160,6 +163,50 @@ class AbsenceServiceTests(unittest.TestCase):
             self.repo.count_documents("teacher_absences"),
             1,
         )
+
+    def test_concurrent_duplicate_absences_are_rejected(self):
+        original_atomic = self.repo.atomic
+        original_find = self.repo.find
+        barrier = Barrier(2)
+        absence_find_calls = []
+
+        @contextmanager
+        def synchronized_atomic():
+            # Rendezvous before the lock so both requests reach the duplicate check.
+            barrier.wait(timeout=5)
+            with original_atomic():
+                yield
+
+        def tracked_find(collection, filters=None):
+            result = original_find(collection, filters)
+            if collection == "teacher_absences":
+                absence_find_calls.append(collection)
+            return result
+
+        self.repo.atomic = synchronized_atomic
+        self.repo.find = tracked_find
+
+        def record_absence():
+            try:
+                self.service.record_absence(
+                    absence_date=TEST_DATE,
+                    teacher_id="T_ABSENT_1",
+                    recorded_by="ADMIN_001",
+                )
+                return "recorded"
+            except ValueError:
+                return "duplicate"
+
+        try:
+            with ThreadPoolExecutor(max_workers=2) as executor:
+                results = list(executor.map(lambda _: record_absence(), range(2)))
+        finally:
+            self.repo.atomic = original_atomic
+            self.repo.find = original_find
+
+        self.assertEqual(len(absence_find_calls), 2)
+        self.assertCountEqual(results, ["recorded", "duplicate"])
+        self.assertEqual(self.repo.count_documents("teacher_absences"), 1)
 
     # ---------------------------------------------------------
     # Test 3: Weekend absence is rejected
