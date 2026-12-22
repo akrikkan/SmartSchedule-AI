@@ -141,6 +141,51 @@ class AbsenceServiceTests(unittest.TestCase):
             1,
         )
 
+
+    def test_temporary_replacement_lesson_is_excluded(self):
+        # Rebuild synthetic data so both lessons exist before
+        # the original timetable version becomes immutable.
+        self.repo.clear()
+
+        self._add_teacher("T_ABSENT_1")
+
+        original_lesson = self._create_lesson(
+            lesson_id="LESSON_ORIGINAL",
+            teacher_id="T_ABSENT_1",
+            class_id="10A",
+        )
+
+        temporary_lesson = self._create_lesson(
+            lesson_id="LESSON_TEMPORARY",
+            teacher_id="T_ABSENT_1",
+            class_id="10B",
+        )
+
+        temporary_lesson["is_temporary_replacement"] = True
+
+        self.repo.insert_one("timetable_lessons", original_lesson)
+        self.repo.insert_one("timetable_lessons", temporary_lesson)
+
+        self._add_base_version()
+
+        result = self.service.record_absence(
+            absence_date=TEST_DATE,
+            teacher_id="T_ABSENT_1",
+            recorded_by="ADMIN_001",
+        )
+
+        self.assertEqual(
+            result["absence"].affected_lesson_ids,
+            ["LESSON_ORIGINAL"],
+        )
+
+        self.assertNotIn(
+            "LESSON_TEMPORARY",
+            result["absence"].affected_lesson_ids,
+        )
+
+        self.assertEqual(result["affected_lesson_count"], 1)
+
     # ---------------------------------------------------------
     # Test 2: Duplicate active absence is rejected
     # ---------------------------------------------------------
@@ -161,6 +206,89 @@ class AbsenceServiceTests(unittest.TestCase):
 
         self.assertEqual(
             self.repo.count_documents("teacher_absences"),
+            1,
+        )
+
+
+
+    def test_new_absence_is_allowed_after_previous_cancellation(self):
+        # Create the first absence.
+        self.service.record_absence(
+            absence_date=TEST_DATE,
+            teacher_id="T_ABSENT_1",
+            recorded_by="ADMIN_001",
+        )
+
+        # Simulate cancellation in the test repository.
+        self.repo.update_one(
+            "teacher_absences",
+            {
+                "tenant_id": TENANT,
+                "date": TEST_DATE,
+                "teacher_id": "T_ABSENT_1",
+            },
+            {"status": "CANCELLED"},
+        )
+
+        # A new absence should now be allowed.
+        result = self.service.record_absence(
+            absence_date=TEST_DATE,
+            teacher_id="T_ABSENT_1",
+            recorded_by="ADMIN_001",
+        )
+
+        self.assertEqual(result["absence"].status, "RECORDED")
+
+        records = self.repo.find(
+            "teacher_absences",
+            {
+                "tenant_id": TENANT,
+                "date": TEST_DATE,
+                "teacher_id": "T_ABSENT_1",
+            },
+        )
+
+        self.assertEqual(len(records), 2)
+        self.assertEqual(
+            sorted(record["status"] for record in records),
+            ["CANCELLED", "RECORDED"],
+        )
+
+    def test_absence_insert_failure_rolls_back_transaction(self):
+        original_insert_one = self.repo.insert_one
+
+        def failing_insert_one(collection, document):
+            result = original_insert_one(collection, document)
+
+            if collection == "teacher_absences":
+                raise RuntimeError("Simulated database insertion failure")
+
+            return result
+
+        self.repo.insert_one = failing_insert_one
+
+        try:
+            with self.assertRaisesRegex(
+                RuntimeError,
+                "Simulated database insertion failure",
+            ):
+                self.service.record_absence(
+                    absence_date=TEST_DATE,
+                    teacher_id="T_ABSENT_1",
+                    recorded_by="ADMIN_001",
+                )
+        finally:
+            self.repo.insert_one = original_insert_one
+
+        # The transaction must remove the partially inserted record.
+        self.assertEqual(
+            self.repo.count_documents("teacher_absences"),
+            0,
+        )
+
+        # The original timetable must remain untouched.
+        self.assertEqual(
+            self.repo.count_documents("timetable_lessons"),
             1,
         )
 
@@ -234,6 +362,35 @@ class AbsenceServiceTests(unittest.TestCase):
             self.service.record_absence(
                 absence_date=TEST_DATE,
                 teacher_id="UNKNOWN_TEACHER",
+                recorded_by="ADMIN_001",
+            )
+
+        self.assertEqual(
+            self.repo.count_documents("teacher_absences"),
+            0,
+        )
+
+
+    def test_teacher_from_another_tenant_is_rejected(self):
+        self.repo.insert_one(
+            "teachers",
+            {
+                "tenant_id": "another_school",
+                "teacher_id": "T_OTHER_TENANT",
+                "name": "Other Tenant Teacher",
+                "normalized_name": "other tenant teacher",
+                "active": True,
+                "is_placeholder": False,
+            },
+        )
+
+        with self.assertRaisesRegex(
+            ValueError,
+            "was not found",
+        ):
+            self.service.record_absence(
+                absence_date=TEST_DATE,
+                teacher_id="T_OTHER_TENANT",
                 recorded_by="ADMIN_001",
             )
 
@@ -332,6 +489,104 @@ class AbsenceServiceTests(unittest.TestCase):
             "No affected lessons found",
             result["message"],
         )
+
+    def test_non_standard_date_formats_are_rejected(self):
+        invalid_dates = [
+            "20261116",
+            "2026-W47-1",
+            "16-11-2026",
+        ]
+
+        for invalid_date in invalid_dates:
+            with self.subTest(date=invalid_date):
+                with self.assertRaisesRegex(
+                    ValueError,
+                    "Invalid date. Use YYYY-MM-DD."
+                ):
+                    self.service.record_absence(
+                        absence_date=invalid_date,
+                        teacher_id="T_ABSENT_1",
+                        recorded_by="ADMIN_001",
+                    )
+
+        self.assertEqual(
+            self.repo.count_documents("teacher_absences"),
+            0,
+        )
+
+    def test_non_string_teacher_id_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "teacher_id is required"):
+            self.service.record_absence(
+                absence_date=TEST_DATE,
+                teacher_id=123,
+                recorded_by="ADMIN_001",
+            )
+
+    def test_non_string_recorded_by_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "recorded_by is required"):
+            self.service.record_absence(
+                absence_date=TEST_DATE,
+                teacher_id="T_ABSENT_1",
+                recorded_by=123,
+            )
+
+    def test_non_string_reason_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "reason must be a string"):
+            self.service.record_absence(
+                absence_date=TEST_DATE,
+                teacher_id="T_ABSENT_1",
+                recorded_by="ADMIN_001",
+                reason=123,
+            )
+
+
+    def test_missing_base_version_is_rejected(self):
+        self.repo.clear()
+        self._add_teacher("T_ABSENT_1")
+
+        with self.assertRaisesRegex(
+            ValueError,
+            "original base timetable version was not found"
+        ):
+            self.service.record_absence(
+                absence_date=TEST_DATE,
+                teacher_id="T_ABSENT_1",
+                recorded_by="ADMIN_001",
+            )
+
+    def test_non_base_version_is_rejected(self):
+        self.repo.update_one(
+            "timetable_versions",
+            {
+                "tenant_id": TENANT,
+                "version_id": VERSION,
+            },
+            {"kind": "published"},
+        )
+
+        with self.assertRaisesRegex(ValueError, "not a base version"):
+            self.service.record_absence(
+                absence_date=TEST_DATE,
+                teacher_id="T_ABSENT_1",
+                recorded_by="ADMIN_001",
+            )
+
+    def test_mutable_base_version_is_rejected(self):
+        self.repo.update_one(
+            "timetable_versions",
+            {
+                "tenant_id": TENANT,
+                "version_id": VERSION,
+            },
+            {"is_immutable": False},
+        )
+
+        with self.assertRaisesRegex(ValueError, "not immutable"):
+            self.service.record_absence(
+                absence_date=TEST_DATE,
+                teacher_id="T_ABSENT_1",
+                recorded_by="ADMIN_001",
+            )
 
 
 if __name__ == "__main__":

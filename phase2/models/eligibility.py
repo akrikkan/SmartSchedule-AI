@@ -15,9 +15,32 @@ def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _require_text(value: object, field_name: str) -> None:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{field_name} must be a non-empty string.")
+
+
+def _validate_optional_text(
+    value: object,
+    field_name: str,
+) -> None:
+    if value is not None and not isinstance(value, str):
+        raise ValueError(f"{field_name} must be a string or None.")
+
+
 def _validate_school_date(value: str) -> Date:
+    if (
+        not isinstance(value, str)
+        or len(value) != 10
+        or value[4] != "-"
+        or value[7] != "-"
+    ):
+        raise ValueError("Date must use YYYY-MM-DD format.")
+
     try:
         parsed = Date.fromisoformat(value)
+        if parsed.isoformat() != value:
+            raise ValueError
     except (TypeError, ValueError):
         raise ValueError("Date must use YYYY-MM-DD format.")
 
@@ -54,18 +77,28 @@ class ApprovedTeachingAssignmentDoc:
         }
 
         for field_name, value in required.items():
-            if not value or not value.strip():
-                raise ValueError(f"{field_name} must be non-empty.")
+            _require_text(value, field_name)
+
+        if self.group_name is not None:
+            _require_text(self.group_name, "group_name")
+
+        _validate_optional_text(self.approved_by, "approved_by")
+        _validate_optional_text(self.approved_at, "approved_at")
+        _validate_optional_text(self.source_note, "source_note")
+        _require_text(self.created_at, "created_at")
+
+        if self.status not in ("PENDING", "APPROVED", "REVOKED"):
+            raise ValueError("Invalid teaching assignment status.")
 
         if self.status == "APPROVED":
-            if not self.approved_by or not self.approved_by.strip():
-                raise ValueError(
-                    "An approved assignment must identify the approving administrator."
-                )
-            if not self.approved_at:
-                raise ValueError(
-                    "An approved assignment must have an approval timestamp."
-                )
+            _require_text(
+                self.approved_by,
+                "approved_by",
+            )
+            _require_text(
+                self.approved_at,
+                "approved_at",
+            )
 
 
 @dataclass
@@ -97,23 +130,32 @@ class TeacherAvailabilityDoc:
         }
 
         for field_name, value in required.items():
-            if not value or not value.strip():
-                raise ValueError(f"{field_name} must be non-empty.")
+            _require_text(value, field_name)
 
         _validate_school_date(self.date)
 
-        if not 1 <= self.period_index <= 9:
-            raise ValueError("period_index must be between 1 and 9.")
+        if (
+            isinstance(self.period_index, bool)
+            or not isinstance(self.period_index, int)
+            or not 1 <= self.period_index <= 9
+        ):
+            raise ValueError("period_index must be an integer between 1 and 9.")
+
+        if self.status not in (
+            "PENDING",
+            "CONFIRMED_AVAILABLE",
+            "CONFIRMED_UNAVAILABLE",
+        ):
+            raise ValueError("Invalid teacher availability status.")
+
+        _validate_optional_text(self.confirmed_by, "confirmed_by")
+        _validate_optional_text(self.confirmed_at, "confirmed_at")
+        _validate_optional_text(self.source_note, "source_note")
+        _require_text(self.created_at, "created_at")
 
         if self.status in (
             "CONFIRMED_AVAILABLE",
             "CONFIRMED_UNAVAILABLE",
         ):
-            if not self.confirmed_by or not self.confirmed_by.strip():
-                raise ValueError(
-                    "Confirmed availability must identify the administrator."
-                )
-            if not self.confirmed_at:
-                raise ValueError(
-                    "Confirmed availability must have a confirmation timestamp."
-                )
+            _require_text(self.confirmed_by, "confirmed_by")
+            _require_text(self.confirmed_at, "confirmed_at")

@@ -676,10 +676,13 @@ class AdminManagementService:
             },
         )
 
-        if not version or version.get("is_immutable") is not True:
+        if (
+            not version
+            or version.get("kind") != "base"
+            or version.get("is_immutable") is not True
+        ):
             raise AdminManagementError(
-                "Group mappings can only reference a verified "
-                "immutable base timetable version."
+                "Group mappings can only reference an immutable base timetable version."
             )
 
         lesson = self.repo.find_one(

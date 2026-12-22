@@ -1,10 +1,19 @@
-import { SiteHeader } from "@/components/site-header";
 
-export default function AppLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+import { SiteHeader } from "@/components/site-header";
+import { AISchoolAssistant } from "@/components/ai-school-assistant";
+
+export default function AppLayout({
+  children,
+}: Readonly<{
+  children: React.ReactNode;
+}>) {
   return (
     <>
       <SiteHeader />
+
       <main>{children}</main>
+
+      <AISchoolAssistant />
     </>
   );
 }

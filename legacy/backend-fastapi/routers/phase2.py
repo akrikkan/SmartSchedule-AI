@@ -26,7 +26,7 @@ from datetime import date as Date
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.encoders import jsonable_encoder
-from pydantic import BaseModel, validator
+from pydantic import BaseModel, ConfigDict, field_validator
 
 # Make the project root available when FastAPI starts
 # from legacy/backend-fastapi.
@@ -62,8 +62,7 @@ router = APIRouter(
 # ---------------------------------------------------------
 
 class StrictRequestModel(BaseModel):
-    class Config:
-        extra = "forbid"
+    model_config = ConfigDict(extra="forbid")
 
 
 def _client_ip(request: Request) -> str | None:
@@ -104,7 +103,8 @@ def _handle_service_error(exc: ValueError) -> None:
 class RecommendationDateRequest(StrictRequestModel):
     date: str
 
-    @validator("date")
+    @field_validator("date")
+    @classmethod
     def validate_date(cls, value):
         validate_school_date(value)
         return value
@@ -117,7 +117,7 @@ class DecisionRequest(StrictRequestModel):
 class RejectionRequest(StrictRequestModel):
     decision_note: str
 
-    @validator("decision_note")
+    @field_validator("decision_note")
     def validate_note(cls, value):
         if not value or not value.strip():
             raise ValueError("A rejection reason is required.")
@@ -139,7 +139,7 @@ class QualificationReviewRequest(StrictRequestModel):
     is_formal: bool
     review_note: str
 
-    @validator("teacher_id", "subject_code", "review_note")
+    @field_validator("teacher_id", "subject_code", "review_note")
     def validate_required_text(cls, value):
         if not value or not value.strip():
             raise ValueError("This field cannot be empty.")
@@ -154,14 +154,14 @@ class TeachingAssignmentCreateRequest(StrictRequestModel):
     group_name: str | None = None
     source_note: str | None = None
 
-    @validator("teacher_id", "subject_code", "class_id")
+    @field_validator("teacher_id", "subject_code", "class_id")
     def validate_required_text(cls, value):
         if not value or not value.strip():
             raise ValueError("This field cannot be empty.")
 
         return value.strip()
 
-    @validator("group_name", "source_note")
+    @field_validator("group_name", "source_note")
     def normalize_optional_text(cls, value):
         if value is None:
             return None
@@ -174,7 +174,7 @@ class TeachingAssignmentCreateRequest(StrictRequestModel):
 class TeachingAssignmentApprovalRequest(StrictRequestModel):
     approval_note: str
 
-    @validator("approval_note")
+    @field_validator("approval_note")
     def validate_note(cls, value):
         if not value or not value.strip():
             raise ValueError("An approval note is required.")
@@ -185,7 +185,7 @@ class TeachingAssignmentApprovalRequest(StrictRequestModel):
 class TeachingAssignmentRevocationRequest(StrictRequestModel):
     revocation_note: str
 
-    @validator("revocation_note")
+    @field_validator("revocation_note")
     def validate_note(cls, value):
         if not value or not value.strip():
             raise ValueError("A revocation reason is required.")
@@ -200,19 +200,19 @@ class TeacherAvailabilityRequest(StrictRequestModel):
     status: str
     confirmation_note: str
 
-    @validator("teacher_id", "confirmation_note")
+    @field_validator("teacher_id", "confirmation_note")
     def validate_required_text(cls, value):
         if not value or not value.strip():
             raise ValueError("This field cannot be empty.")
 
         return value.strip()
 
-    @validator("availability_date")
+    @field_validator("availability_date")
     def validate_date(cls, value):
         validate_school_date(value)
         return value
 
-    @validator("period_index")
+    @field_validator("period_index")
     def validate_period(cls, value):
         if isinstance(value, bool) or not 1 <= value <= 9:
             raise ValueError(
@@ -221,7 +221,7 @@ class TeacherAvailabilityRequest(StrictRequestModel):
 
         return value
 
-    @validator("status")
+    @field_validator("status")
     def validate_status(cls, value):
         allowed = {
             "CONFIRMED_AVAILABLE",
@@ -244,7 +244,7 @@ class LessonGroupVerificationRequest(StrictRequestModel):
     group_name: str
     verification_note: str
 
-    @validator(
+    @field_validator(
         "timetable_id",
         "base_version_id",
         "lesson_id",
@@ -261,7 +261,7 @@ class LessonGroupVerificationRequest(StrictRequestModel):
 class LessonGroupRevocationRequest(StrictRequestModel):
     revocation_note: str
 
-    @validator("revocation_note")
+    @field_validator("revocation_note")
     def validate_note(cls, value):
         if not value or not value.strip():
             raise ValueError("A revocation reason is required.")

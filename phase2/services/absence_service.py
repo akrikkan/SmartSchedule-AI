@@ -53,10 +53,13 @@ class AbsenceService:
         # --------------------------------------------------
         try:
             parsed_date = Date.fromisoformat(absence_date)
+            normalized_date = parsed_date.isoformat()
+
+            if normalized_date != absence_date:
+                raise ValueError
+
         except (TypeError, ValueError):
             raise ValueError("Invalid date. Use YYYY-MM-DD.")
-
-        normalized_date = parsed_date.isoformat()
 
         # The school timetable operates Monday-Friday.
         if parsed_date.weekday() >= 5:
@@ -69,16 +72,19 @@ class AbsenceService:
         # --------------------------------------------------
         # 2. Validate and normalize input values.
         # --------------------------------------------------
-        teacher_id = teacher_id.strip() if teacher_id else ""
-        recorded_by = recorded_by.strip() if recorded_by else ""
-
-        if not teacher_id:
+        if not isinstance(teacher_id, str) or not teacher_id.strip():
             raise ValueError("teacher_id is required.")
 
-        if not recorded_by:
+        if not isinstance(recorded_by, str) or not recorded_by.strip():
             raise ValueError("recorded_by is required.")
 
+        teacher_id = teacher_id.strip()
+        recorded_by = recorded_by.strip()
+
         if reason is not None:
+            if not isinstance(reason, str):
+                raise ValueError("reason must be a string.")
+
             reason = reason.strip() or None
 
         # --------------------------------------------------

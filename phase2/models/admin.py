@@ -5,11 +5,22 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Literal
 
-from phase2.models.absence import validate_school_date
-
 
 def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def _require_text(value: object, field_name: str) -> None:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{field_name} must be a non-empty string.")
+
+
+def _validate_optional_text(
+    value: object,
+    field_name: str,
+) -> None:
+    if value is not None and not isinstance(value, str):
+        raise ValueError(f"{field_name} must be a string or None.")
 
 
 @dataclass
@@ -40,21 +51,16 @@ class LessonGroupMappingDoc:
         }
 
         for field_name, value in required.items():
-            if not isinstance(value, str) or not value.strip():
-                raise ValueError(
-                    f"{field_name} must be a non-empty string."
-                )
+            _require_text(value, field_name)
 
         if self.status not in ("ACTIVE", "REVOKED"):
             raise ValueError("Invalid group mapping status.")
 
-        if self.status == "ACTIVE":
-            if not self.verified_by or not self.verified_by.strip():
-                raise ValueError(
-                    "An active mapping requires an administrator."
-                )
+        _validate_optional_text(self.verified_by, "verified_by")
+        _validate_optional_text(self.verified_at, "verified_at")
+        _validate_optional_text(self.source_note, "source_note")
+        _require_text(self.created_at, "created_at")
 
-            if not self.verified_at:
-                raise ValueError(
-                    "An active mapping requires a verification timestamp."
-                )
+        if self.status == "ACTIVE":
+            _require_text(self.verified_by, "verified_by")
+            _require_text(self.verified_at, "verified_at")

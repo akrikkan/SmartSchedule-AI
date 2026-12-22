@@ -93,6 +93,9 @@ def add_immutable_base_lesson(repository):
             "tenant_id": TENANT,
             "timetable_id": "tt_test",
             "version_id": "ver_test_base",
+            "version_no": 1,
+            "version_name": "Original Base Timetable",
+            "kind": "base",
             "is_immutable": True,
         },
     )

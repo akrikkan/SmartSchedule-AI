@@ -1,6 +1,7 @@
 
 "use client";
-
+import Link from "next/link";
+import { SchoolWorkloadDashboard } from "@/components/school-workload-dashboard";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useAuth } from "@clerk/nextjs";
 import {
@@ -15,6 +16,7 @@ import {
   Clock,
 } from "lucide-react";
 
+
 import {
   getQualifications,
   getTeachingAssignments,
@@ -22,9 +24,18 @@ import {
   getEligibilityReview,
   getQualificationAuditHistory,
   reviewTeacherQualification,
+  getAbsences,
+  recordTeacherAbsence,
+  generateRecommendations,
+  approveRecommendation,
+  rejectRecommendation,
+  publishDailyTimetable,
   type AdminRecord,
   type EligibilityReviewResponse,
+  type RecommendationGenerationResponse,
+  type PublishDailyTimetableResponse,
 } from "@/services/phase2";
+
 
 // ---------------------------------------------------------
 // HELPERS
@@ -112,6 +123,256 @@ function RecordList({
 }
 
 // ---------------------------------------------------------
+// CANDIDATE DISCOVERY
+// ---------------------------------------------------------
+
+function CandidateDiscoveryList({
+  lessons,
+}: {
+  lessons: AdminRecord[];
+}) {
+  return (
+    <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+      <div className="mb-4">
+        <h2 className="text-lg font-semibold text-slate-900">
+          Replacement Teacher Discovery
+        </h2>
+        <p className="mt-1 text-sm text-slate-500">
+          Read-only eligibility results for each lesson affected by a recorded absence.
+        </p>
+      </div>
+
+      {lessons.length === 0 ? (
+        <p className="text-sm text-slate-500">
+          No affected lessons returned for this date.
+        </p>
+      ) : (
+        <div className="max-h-[650px] space-y-4 overflow-auto">
+          {lessons.map((lesson, index) => {
+            const candidates: AdminRecord[] = Array.isArray(lesson.candidates)
+              ? (lesson.candidates as AdminRecord[])
+              : [];
+
+            const eligibleCandidates = candidates.filter(
+              (candidate) => candidate.eligible === true,
+            );
+
+            const ineligibleCandidates = candidates.filter(
+              (candidate) => candidate.eligible !== true,
+            );
+
+            const classes = Array.isArray(lesson.classes)
+              ? lesson.classes.map((value) => displayValue(value)).join(", ")
+              : displayValue(lesson.classes);
+
+            const subjects = Array.isArray(lesson.subjects)
+              ? lesson.subjects.map((value) => displayValue(value)).join(", ")
+              : displayValue(lesson.subjects);
+
+            const lessonId = String(lesson.lesson_id ?? `lesson-${index}`);
+
+            return (
+              <article
+                key={lessonId}
+                className="rounded-xl border border-slate-200 bg-white p-4"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <h3 className="break-all font-semibold text-slate-900">
+                      {displayValue(lesson.lesson_id)}
+                    </h3>
+                    <p className="mt-1 text-sm text-slate-600">
+                      Subject: <strong>{subjects}</strong>
+                    </p>
+                    <p className="text-sm text-slate-600">
+                      Class: <strong>{classes}</strong>
+                    </p>
+                    <p className="text-sm text-slate-600">
+                      Period: <strong>{displayValue(lesson.period_index)}</strong>
+                    </p>
+                    <p className="text-sm text-slate-600">
+                      Original teacher:{" "}
+                      <strong>{displayValue(lesson.original_teacher_id)}</strong>
+                    </p>
+                  </div>
+
+                  <span
+                    className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                      eligibleCandidates.length > 0
+                        ? "bg-emerald-100 text-emerald-800"
+                        : "bg-red-100 text-red-800"
+                    }`}
+                  >
+                    {eligibleCandidates.length > 0
+                      ? `${eligibleCandidates.length} eligible`
+                      : "No eligible candidates"}
+                  </span>
+                </div>
+
+                <div className="mt-3 flex flex-wrap gap-2 text-xs">
+                  <span className="rounded-md bg-slate-100 px-2 py-1 text-slate-700">
+                    {candidates.length} candidates discovered
+                  </span>
+                  <span className="rounded-md bg-slate-100 px-2 py-1 text-slate-700">
+                    Review: {displayValue(lesson.review_status)}
+                  </span>
+                  <span className="rounded-md bg-slate-100 px-2 py-1 text-slate-700">
+                    Group mapping: {displayValue(lesson.group_mapping_status)}
+                  </span>
+                  {lesson.verified_group_name ? (
+                    <span className="rounded-md bg-blue-50 px-2 py-1 text-blue-700">
+                      Verified group: {displayValue(lesson.verified_group_name)}
+                    </span>
+                  ) : null}
+                </div>
+
+                {lesson.message ? (
+                  <p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-800">
+                    {displayValue(lesson.message)}
+                  </p>
+                ) : null}
+
+                <div className="mt-4 space-y-4">
+                  <section>
+                    <h4 className="mb-2 text-sm font-semibold text-emerald-800">
+                      Eligible candidates ({eligibleCandidates.length})
+                    </h4>
+
+                    {eligibleCandidates.length === 0 ? (
+                      <p className="text-sm text-slate-500">
+                        No eligible replacement teachers found.
+                      </p>
+                    ) : (
+                      <div className="space-y-2">
+                        {eligibleCandidates.map((candidate, candidateIndex) => {
+                          const teacherId = String(
+                            candidate.teacher_id ?? `eligible-${candidateIndex}`,
+                          );
+
+                          return (
+                            <div
+                              key={`${lessonId}-${teacherId}`}
+                              className="rounded-lg border border-emerald-200 bg-emerald-50 p-3"
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <strong className="break-all text-sm text-slate-900">
+                                  {displayValue(candidate.teacher_id)}
+                                </strong>
+                                <span className="rounded-full bg-emerald-100 px-2 py-1 text-xs font-semibold text-emerald-800">
+                                  Eligible
+                                </span>
+                              </div>
+
+                              <dl className="mt-2 grid gap-2 text-xs sm:grid-cols-2">
+                                <div>
+                                  <dt className="font-semibold text-slate-500">
+                                    Verified qualification
+                                  </dt>
+                                  <dd className="text-slate-800">
+                                    {candidate.has_verified_qualification === true
+                                      ? "Yes"
+                                      : "No"}
+                                  </dd>
+                                </div>
+                                <div>
+                                  <dt className="font-semibold text-slate-500">
+                                    Approved teaching assignment
+                                  </dt>
+                                  <dd className="text-slate-800">
+                                    {candidate.has_approved_teaching_assignment === true
+                                      ? "Yes"
+                                      : "No"}
+                                  </dd>
+                                </div>
+                                <div>
+                                  <dt className="font-semibold text-slate-500">
+                                    Confirmed availability
+                                  </dt>
+                                  <dd className="text-slate-800">
+                                    {candidate.is_confirmed_available === true
+                                      ? "Yes"
+                                      : "No"}
+                                  </dd>
+                                </div>
+                                <div>
+                                  <dt className="font-semibold text-slate-500">
+                                    Current daily periods
+                                  </dt>
+                                  <dd className="text-slate-800">
+                                    {displayValue(candidate.current_day_periods)}
+                                  </dd>
+                                </div>
+                              </dl>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </section>
+
+                  <section>
+                    <h4 className="mb-2 text-sm font-semibold text-red-800">
+                      Ineligible candidates ({ineligibleCandidates.length})
+                    </h4>
+
+                    {ineligibleCandidates.length === 0 ? (
+                      <p className="text-sm text-slate-500">
+                        No ineligible candidates.
+                      </p>
+                    ) : (
+                      <div className="space-y-2">
+                        {ineligibleCandidates.map((candidate, candidateIndex) => {
+                          const teacherId = String(
+                            candidate.teacher_id ?? `ineligible-${candidateIndex}`,
+                          );
+
+                          const reasons = Array.isArray(candidate.reasons)
+                            ? candidate.reasons.filter(
+                                (reason): reason is string =>
+                                  typeof reason === "string",
+                              )
+                            : [];
+
+                          return (
+                            <details
+                              key={`${lessonId}-${teacherId}`}
+                              className="rounded-lg border border-red-200 bg-red-50 p-3"
+                            >
+                              <summary className="cursor-pointer text-sm font-semibold text-slate-800">
+                                {displayValue(candidate.teacher_id)}
+                                <span className="ml-2 text-xs font-semibold text-red-700">
+                                  Not eligible
+                                </span>
+                              </summary>
+
+                              {reasons.length > 0 ? (
+                                <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-red-800">
+                                  {reasons.map((reason, reasonIndex) => (
+                                    <li key={reasonIndex}>{reason}</li>
+                                  ))}
+                                </ul>
+                              ) : (
+                                <p className="mt-2 text-xs text-slate-600">
+                                  No rejection details were returned.
+                                </p>
+                              )}
+                            </details>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </section>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+    </section>
+  );
+}
+
+// ---------------------------------------------------------
 // METRIC CARD
 // ---------------------------------------------------------
 
@@ -141,7 +402,7 @@ function Metric({
 // ---------------------------------------------------------
 
 export default function AdminPage() {
-  const { getToken, isLoaded } = useAuth();
+  const { getToken, isLoaded, isSignedIn } = useAuth();
 
   // Data
   const [qualifications, setQualifications] = useState<AdminRecord[]>([]);
@@ -154,9 +415,38 @@ export default function AdminPage() {
   const [eligibility, setEligibility] =
     useState<EligibilityReviewResponse | null>(null);
 
-  const [date, setDate] = useState(
-    () => new Date().toISOString().slice(0, 10),
-  );
+
+  // Phase 3.1 — Absence management
+  const [absences, setAbsences] = useState<AdminRecord[]>([]);
+  const [teacherId, setTeacherId] = useState("");
+  const [absenceReason, setAbsenceReason] = useState("");
+  const [absenceLoading, setAbsenceLoading] = useState(false);
+  const [absenceListLoading, setAbsenceListLoading] = useState(false);
+  const [absenceError, setAbsenceError] = useState("");
+  const [absenceSuccess, setAbsenceSuccess] = useState("");
+
+  // Phase 3.1 — Replacement recommendations
+  const [recommendations, setRecommendations] = useState<AdminRecord[]>([]);
+  const [unassignedLessons, setUnassignedLessons] = useState<AdminRecord[]>([]);
+  const [recommendationLoading, setRecommendationLoading] = useState(false);
+  const [recommendationError, setRecommendationError] = useState("");
+  const [recommendationSuccess, setRecommendationSuccess] = useState("");
+  const [decisionNotes, setDecisionNotes] = useState<Record<string, string>>({});
+  const [decisionLoading, setDecisionLoading] = useState("");
+
+  // Phase 3.1 — Daily timetable publishing
+  const [publishNote, setPublishNote] = useState("");
+  const [publishLoading, setPublishLoading] = useState(false);
+  const [publishError, setPublishError] = useState("");
+  const [publishResult, setPublishResult] =
+    useState<PublishDailyTimetableResponse | null>(null);
+
+
+ const [date, setDate] = useState(() => {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Colombo",
+  }).format(new Date());
+});
 
   // Qualification review
   const [decisions, setDecisions] = useState<Record<string, string>>({});
@@ -210,7 +500,7 @@ export default function AdminPage() {
 
   // Initial loading: update state after asynchronous API requests.
   useEffect(() => {
-    if (!isLoaded) return;
+  if (!isLoaded || !isSignedIn) return;
 
     let active = true;
 
@@ -253,7 +543,7 @@ export default function AdminPage() {
     return () => {
       active = false;
     };
-  }, [isLoaded, tokenProvider]);
+}, [isLoaded, isSignedIn, tokenProvider]);
 
   // -------------------------------------------------------
   // SUBMIT QUALIFICATION REVIEW
@@ -348,14 +638,258 @@ export default function AdminPage() {
     }
   }
 
+
+  // -------------------------------------------------------
+  // PHASE 3.1 — LOAD ABSENCES
+  // -------------------------------------------------------
+
+  async function loadAbsences() {
+    setAbsenceListLoading(true);
+    setAbsenceError("");
+
+    try {
+      const result = await getAbsences(tokenProvider, date);
+      setAbsences(result.absences ?? []);
+    } catch (err) {
+      setAbsenceError(
+        err instanceof Error ? err.message : "Could not load absences.",
+      );
+    } finally {
+      setAbsenceListLoading(false);
+    }
+  }
+
+  // -------------------------------------------------------
+  // PHASE 3.1 — RECORD ABSENCE
+  // -------------------------------------------------------
+
+  async function submitAbsence(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    const id = teacherId.trim();
+
+    if (!id || !date) {
+      setAbsenceError("Teacher ID and absence date are required.");
+      return;
+    }
+
+    setAbsenceLoading(true);
+    setAbsenceError("");
+    setAbsenceSuccess("");
+
+    try {
+      const result = await recordTeacherAbsence(tokenProvider, {
+        date,
+        teacher_id: id,
+        reason: absenceReason.trim() || undefined,
+      });
+
+      setAbsenceSuccess(
+        result.message || "Teacher absence recorded successfully.",
+      );
+      setTeacherId("");
+      setAbsenceReason("");
+
+      await loadAbsences();
+    } catch (err) {
+      setAbsenceError(
+        err instanceof Error ? err.message : "Could not record absence.",
+      );
+    } finally {
+      setAbsenceLoading(false);
+    }
+  }
+
+  // -------------------------------------------------------
+  // PHASE 3.1 — GENERATE RECOMMENDATIONS
+  // -------------------------------------------------------
+
+  async function runRecommendationGeneration() {
+    setRecommendationLoading(true);
+    setRecommendationError("");
+    setRecommendationSuccess("");
+    setRecommendations([]);
+    setUnassignedLessons([]);
+    setPublishResult(null);
+
+    try {
+      const result: RecommendationGenerationResponse =
+        await generateRecommendations(tokenProvider, date);
+
+      setRecommendations(result.recommendations ?? []);
+      setUnassignedLessons(result.unassigned_lessons ?? []);
+      setRecommendationSuccess(
+        `Generation completed. ${result.recommendations?.length ?? 0} recommendation(s) returned.`,
+      );
+    } catch (err) {
+      setRecommendationError(
+        err instanceof Error
+          ? err.message
+          : "Recommendation generation failed.",
+      );
+    } finally {
+      setRecommendationLoading(false);
+    }
+  }
+
+  // -------------------------------------------------------
+  // PHASE 3.1 — APPROVE RECOMMENDATION
+  // -------------------------------------------------------
+
+  async function handleApproveRecommendation(recommendationId: string) {
+    setDecisionLoading(recommendationId);
+    setRecommendationError("");
+    setRecommendationSuccess("");
+
+    try {
+      const result = await approveRecommendation(
+        tokenProvider,
+        recommendationId,
+        decisionNotes[recommendationId]?.trim() || undefined,
+      );
+
+      setRecommendations((current) =>
+        current.map((item) =>
+          item.recommendation_id === recommendationId
+            ? { ...item, ...result.replacement }
+            : item,
+        ),
+      );
+
+      setRecommendationSuccess(result.message);
+      setDecisionNotes((current) => {
+        const updated = { ...current };
+        delete updated[recommendationId];
+        return updated;
+      });
+    } catch (err) {
+      setRecommendationError(
+        err instanceof Error ? err.message : "Approval failed.",
+      );
+    } finally {
+      setDecisionLoading("");
+    }
+  }
+
+  // -------------------------------------------------------
+  // PHASE 3.1 — REJECT RECOMMENDATION
+  // -------------------------------------------------------
+
+  async function handleRejectRecommendation(recommendationId: string) {
+    const note = (decisionNotes[recommendationId] ?? "").trim();
+
+    if (!note) {
+      setRecommendationError(
+        "Enter a rejection reason before rejecting a recommendation.",
+      );
+      return;
+    }
+
+    setDecisionLoading(recommendationId);
+    setRecommendationError("");
+    setRecommendationSuccess("");
+
+    try {
+      const result = await rejectRecommendation(
+        tokenProvider,
+        recommendationId,
+        note,
+      );
+
+      setRecommendations((current) =>
+        current.map((item) =>
+          item.recommendation_id === recommendationId
+            ? { ...item, ...result.replacement }
+            : item,
+        ),
+      );
+
+      setRecommendationSuccess(result.message);
+      setDecisionNotes((current) => {
+        const updated = { ...current };
+        delete updated[recommendationId];
+        return updated;
+      });
+    } catch (err) {
+      setRecommendationError(
+        err instanceof Error ? err.message : "Rejection failed.",
+      );
+    } finally {
+      setDecisionLoading("");
+    }
+  }
+
+  // -------------------------------------------------------
+  // PHASE 3.1 — PUBLISH DAILY TIMETABLE
+  // -------------------------------------------------------
+
+  async function handlePublishDailyTimetable() {
+    if (!date) {
+      setPublishError("Select a timetable date first.");
+      return;
+    }
+
+    const confirmed = window.confirm(
+      `Publish the daily temporary timetable for ${date}? The backend will validate the approved replacements.`,
+    );
+
+    if (!confirmed) return;
+
+    setPublishLoading(true);
+    setPublishError("");
+    setPublishResult(null);
+
+    try {
+      const result = await publishDailyTimetable(
+        tokenProvider,
+        date,
+        publishNote.trim() || undefined,
+      );
+
+      setPublishResult(result);
+    } catch (err) {
+      setPublishError(
+        err instanceof Error ? err.message : "Publishing failed.",
+      );
+    } finally {
+      setPublishLoading(false);
+    }
+  }
+
+
   // -------------------------------------------------------
   // SESSION CHECK
   // -------------------------------------------------------
 
-  if (!isLoaded) {
+ if (!isLoaded) {
     return (
       <main className="p-8 text-slate-500">
         Checking your session...
+      </main>
+    );
+  }
+
+  if (!isSignedIn) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-slate-50 p-8">
+        <div className="max-w-md rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm">
+          <ShieldCheck className="mx-auto mb-4 text-slate-500" size={40} />
+
+          <h1 className="text-xl font-bold text-slate-900">
+            Authentication Required
+          </h1>
+
+          <p className="mt-2 text-sm text-slate-600">
+            Please sign in to access the administration dashboard.
+          </p>
+
+          <Link
+            href="/login"
+            className="mt-6 inline-flex rounded-xl bg-emerald-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800"
+          >
+            Sign In
+          </Link>
+        </div>
       </main>
     );
   }
@@ -454,6 +988,9 @@ export default function AdminPage() {
             icon={ClipboardList}
           />
         </section>
+
+        {/* SCHOOL-WIDE WORKLOAD ANALYTICS */}
+        <SchoolWorkloadDashboard />
 
         {/* QUALIFICATION REVIEW */}
         <section className="space-y-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
@@ -675,6 +1212,446 @@ export default function AdminPage() {
           </p>
         )}
 
+        {/* PHASE 3.1 — TEACHER ABSENCE MANAGEMENT */}
+        <section className="space-y-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+            <div>
+              <h2 className="flex items-center gap-2 text-xl font-semibold text-slate-900">
+                <Users size={21} className="text-emerald-700" />
+                Teacher Absence Management
+              </h2>
+              <p className="mt-1 text-sm text-slate-500">
+                Record a teacher absence for the selected school date and review
+                the absence records returned by the backend.
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => void loadAbsences()}
+              disabled={!date || absenceListLoading}
+              className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <RefreshCw
+                size={16}
+                className={absenceListLoading ? "animate-spin" : ""}
+              />
+              {absenceListLoading ? "Loading absences..." : "Refresh absences"}
+            </button>
+          </div>
+
+          <form
+            onSubmit={(event) => void submitAbsence(event)}
+            className="grid gap-4 rounded-xl bg-slate-50 p-4 md:grid-cols-2"
+          >
+            <div>
+              <label
+                htmlFor="absence-date"
+                className="mb-1 block text-sm font-medium text-slate-700"
+              >
+                Absence date
+              </label>
+              <input
+                id="absence-date"
+                type="date"
+                required
+                value={date}
+                onChange={(event) => {
+                  const newDate = event.target.value;
+                  setDate(newDate);
+
+                  setAbsences([]);
+                  setRecommendations([]);
+                  setUnassignedLessons([]);
+                  setEligibility(null);
+                  setPublishResult(null);
+
+                  setAbsenceError("");
+                  setRecommendationError("");
+                  setRecommendationSuccess("");
+                  setEligibilityError("");
+                  setPublishError("");
+                }}
+                disabled={
+                  absenceLoading ||
+                    absenceListLoading ||
+                    recommendationLoading ||
+                    Boolean(decisionLoading) ||
+                    eligibilityLoading ||
+                    publishLoading
+                  }
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="absence-teacher-id"
+                className="mb-1 block text-sm font-medium text-slate-700"
+              >
+                Teacher ID
+              </label>
+              <input
+                id="absence-teacher-id"
+                type="text"
+                required
+                value={teacherId}
+                onChange={(event) => setTeacherId(event.target.value)}
+                disabled={absenceLoading}
+                placeholder="Enter the exact teacher ID"
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm"
+              />
+            </div>
+
+            <div className="md:col-span-2">
+              <label
+                htmlFor="absence-reason"
+                className="mb-1 block text-sm font-medium text-slate-700"
+              >
+                Reason (optional)
+              </label>
+              <textarea
+                id="absence-reason"
+                rows={2}
+                value={absenceReason}
+                onChange={(event) => setAbsenceReason(event.target.value)}
+                disabled={absenceLoading}
+                placeholder="Add a short note about the absence"
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm"
+              />
+            </div>
+
+            <div className="flex justify-end md:col-span-2">
+              <button
+                type="submit"
+                disabled={absenceLoading || !date || !teacherId.trim()}
+                className="rounded-xl bg-emerald-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {absenceLoading ? "Recording absence..." : "Record teacher absence"}
+              </button>
+            </div>
+          </form>
+
+          {absenceError && (
+            <p
+              role="alert"
+              className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800"
+            >
+              {absenceError}
+            </p>
+          )}
+
+          {absenceSuccess && (
+            <p
+              role="status"
+              className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800"
+            >
+              {absenceSuccess}
+            </p>
+          )}
+
+          <RecordList
+            title={`Absence records for ${date || "the selected date"}`}
+            records={absences}
+            emptyMessage={
+              absenceListLoading
+                ? "Loading absence records..."
+                : "No absence records loaded. Select Refresh absences to retrieve records."
+            }
+          />
+        </section>
+
+        {/* PHASE 3.1 — REPLACEMENT RECOMMENDATIONS */}
+        <section className="space-y-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+            <div>
+              <h2 className="flex items-center gap-2 text-xl font-semibold text-slate-900">
+                <ClipboardList size={21} className="text-emerald-700" />
+                Replacement Recommendations
+              </h2>
+              <p className="mt-1 text-sm text-slate-500">
+                Generate replacement recommendations for the selected date,
+                then approve or reject each returned recommendation.
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => void runRecommendationGeneration()}
+              disabled={!date || recommendationLoading}
+              className="rounded-xl bg-emerald-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {recommendationLoading
+                ? "Generating recommendations..."
+                : "Generate recommendations"}
+            </button>
+          </div>
+
+          {recommendationError && (
+            <p
+              role="alert"
+              className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800"
+            >
+              {recommendationError}
+            </p>
+          )}
+
+          {recommendationSuccess && (
+            <p
+              role="status"
+              className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800"
+            >
+              {recommendationSuccess}
+            </p>
+          )}
+
+          {recommendations.length === 0 ? (
+            <p className="rounded-xl bg-slate-50 p-4 text-sm text-slate-500">
+              No recommendation results are currently displayed. Generate
+              recommendations for the selected date to load the results.
+            </p>
+          ) : (
+            <div className="space-y-4">
+              {recommendations.map((record, index) => {
+                const recommendationId = String(
+                  record.recommendation_id ?? "",
+                );
+                const status = String(record.status ?? "PENDING").toUpperCase();
+                const isDecisionLoading =
+                  decisionLoading === recommendationId;
+                const canDecide =
+                  recommendationId.length > 0 &&
+                  status === "PENDING" &&
+                  !decisionLoading;
+
+                const details: Array<[string, unknown]> = [
+                  ["Teacher absence ID", record.absence_id],
+                  ["Original lesson ID", record.lesson_id],
+                  ["Replacement teacher ID", record.replacement_teacher_id],
+                  ["Class", record.class_id ?? record.classes],
+                  ["Subject", record.subject_code ?? record.subject],
+                  ["Day", record.day_of_week],
+                  ["Period", record.period_index],
+                  ["Score", record.score],
+                  ["Solver status", record.solver_status],
+                  ["Validation reasons", record.validation_reasons],
+                ];
+
+                return (
+                  <article
+                    key={recommendationId || `recommendation-${index}`}
+                    className="space-y-4 rounded-xl border border-slate-200 bg-slate-50 p-4"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <h3 className="break-all font-semibold text-slate-900">
+                          {recommendationId || `Recommendation ${index + 1}`}
+                        </h3>
+                        <p className="mt-1 text-xs text-slate-500">
+                          {displayValue(record.group_name)}
+                        </p>
+                      </div>
+
+                      <span
+                        className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                          status === "APPROVED"
+                            ? "bg-emerald-100 text-emerald-800"
+                            : status === "REJECTED"
+                              ? "bg-red-100 text-red-800"
+                              : "bg-amber-100 text-amber-800"
+                        }`}
+                      >
+                        {status}
+                      </span>
+                    </div>
+
+                    <dl className="grid gap-3 sm:grid-cols-2">
+                      {details.map(([label, value]) => (
+                        <div key={label} className="min-w-0">
+                          <dt className="text-xs font-semibold text-slate-500">
+                            {label}
+                          </dt>
+                          <dd className="mt-1 break-words text-sm text-slate-800">
+                            {displayValue(value)}
+                          </dd>
+                        </div>
+                      ))}
+                    </dl>
+
+                    {status === "PENDING" && (
+                      <div className="space-y-3 border-t border-slate-200 pt-4">
+                        <div>
+                          <label
+                            htmlFor={`decision-note-${recommendationId || index}`}
+                            className="mb-1 block text-sm font-medium text-slate-700"
+                          >
+                            Decision note
+                          </label>
+                          <textarea
+                            id={`decision-note-${recommendationId || index}`}
+                            rows={2}
+                            value={decisionNotes[recommendationId] ?? ""}
+                            onChange={(event) =>
+                              setDecisionNotes((current) => ({
+                                ...current,
+                                [recommendationId]: event.target.value,
+                              }))
+                            }
+                            disabled={isDecisionLoading || !recommendationId}
+                            placeholder="Optional for approval; required for rejection"
+                            className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm"
+                          />
+                        </div>
+
+                        <div className="flex flex-wrap justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void handleRejectRecommendation(recommendationId)
+                            }
+                            disabled={!canDecide}
+                            className="rounded-xl border border-red-300 bg-white px-4 py-2 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            {isDecisionLoading
+                              ? "Processing..."
+                              : "Reject"}
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void handleApproveRecommendation(recommendationId)
+                            }
+                            disabled={!canDecide}
+                            className="rounded-xl bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            {isDecisionLoading
+                              ? "Processing..."
+                              : "Approve"}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </article>
+                );
+              })}
+            </div>
+          )}
+
+          <RecordList
+            title="Unassigned lessons"
+            records={unassignedLessons}
+            emptyMessage="No unassigned lessons were returned in the latest generation result."
+          />
+
+          <p className="text-xs text-slate-500">
+            This panel displays the recommendations returned by the latest
+            generation request. It does not claim to list pending recommendations
+            from earlier sessions.
+          </p>
+        </section>
+
+        {/* PHASE 3.1 — PUBLISH DAILY TEMPORARY TIMETABLE */}
+        <section className="space-y-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div>
+            <h2 className="flex items-center gap-2 text-xl font-semibold text-slate-900">
+              <ShieldCheck size={21} className="text-emerald-700" />
+              Publish Daily Temporary Timetable
+            </h2>
+            <p className="mt-1 text-sm text-slate-500">
+              Publish the selected date only after the backend confirms that
+              every affected lesson has an approved replacement.
+            </p>
+          </div>
+
+          <div>
+            <label
+              htmlFor="publish-note"
+              className="mb-1 block text-sm font-medium text-slate-700"
+            >
+              Publishing note (optional)
+            </label>
+            <textarea
+              id="publish-note"
+              rows={2}
+              value={publishNote}
+              onChange={(event) => setPublishNote(event.target.value)}
+              disabled={publishLoading}
+              placeholder="Add an optional publishing note"
+              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm"
+            />
+          </div>
+
+          {publishError && (
+            <p
+              role="alert"
+              className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800"
+            >
+              {publishError}
+            </p>
+          )}
+
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={() => void handlePublishDailyTimetable()}
+              disabled={!date || publishLoading}
+              className="rounded-xl bg-indigo-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-indigo-800 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {publishLoading
+                ? "Publishing..."
+                : `Publish temporary timetable for ${date || "selected date"}`}
+            </button>
+          </div>
+
+          {publishResult && (
+            <div className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4">
+              <p className="font-semibold text-emerald-900">
+                Daily timetable published successfully.
+              </p>
+              <dl className="grid gap-3 text-sm sm:grid-cols-2">
+                <div>
+                  <dt className="text-xs font-semibold text-emerald-800">
+                    Published timetable ID
+                  </dt>
+                  <dd className="mt-1 break-all text-emerald-950">
+                    {publishResult.published_timetable_id}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs font-semibold text-emerald-800">
+                    Date
+                  </dt>
+                  <dd className="mt-1 text-emerald-950">
+                    {publishResult.date} ({publishResult.day_of_week})
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs font-semibold text-emerald-800">
+                    Published lessons
+                  </dt>
+                  <dd className="mt-1 text-emerald-950">
+                    {publishResult.lesson_count}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs font-semibold text-emerald-800">
+                    Approved replacements
+                  </dt>
+                  <dd className="mt-1 text-emerald-950">
+                    {publishResult.replacement_count}
+                  </dd>
+                </div>
+              </dl>
+              <RecordList
+                title="Published daily lessons"
+                records={publishResult.lessons ?? []}
+                emptyMessage="The backend returned no lesson details."
+              />
+            </div>
+          )}
+        </section>
+
         {/* DAILY ELIGIBILITY REVIEW */}
         <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <div>
@@ -695,7 +1672,30 @@ export default function AdminPage() {
               <input
                 type="date"
                 value={date}
-                onChange={(event) => setDate(event.target.value)}
+                onChange={(event) => {
+                  const newDate = event.target.value;
+                  setDate(newDate);
+
+                  setAbsences([]);
+                  setRecommendations([]);
+                  setUnassignedLessons([]);
+                  setEligibility(null);
+                  setPublishResult(null);
+
+                  setAbsenceError("");
+                  setRecommendationError("");
+                  setRecommendationSuccess("");
+                  setEligibilityError("");
+                  setPublishError("");
+                }}
+                disabled={
+                  absenceLoading ||
+                  absenceListLoading ||
+                  recommendationLoading ||
+                  Boolean(decisionLoading) ||
+                  eligibilityLoading ||
+                  publishLoading
+                }
                 className="mt-2 block w-full rounded-xl border border-slate-300 px-3 py-2.5"
               />
             </label>
@@ -759,10 +1759,8 @@ export default function AdminPage() {
                 modified: {String(eligibility.original_timetable_modified)}.
               </p>
 
-              <RecordList
-                title="Affected lesson assessments"
-                records={eligibility.lessons ?? []}
-                emptyMessage="No affected lessons returned for this date."
+              <CandidateDiscoveryList
+                lessons={eligibility.lessons ?? []}
               />
             </div>
           )}

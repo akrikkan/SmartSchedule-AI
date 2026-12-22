@@ -204,3 +204,13 @@ frontend/app/components/ClerkTokenDebug.tsx
 /Phase2L_Source.zip
 /legacy/backend-fastapi/routers/phase2.py.backup
 /phase2/services/admin_management_service.py.broken-before-restore
+
+# Local AI development worktrees
+/.claude/
+
+# Local recovery files
+/legacy/backend-fastapi/routers/ai_chat.py.backup
+/phase2.zip
+
+# Private reconstructed staff qualification data
+/legacy/backend-fastapi/qualification_reconstruction.csv

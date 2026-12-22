@@ -51,6 +51,22 @@ def validate_workload_assignments(
     errors = []
     class_groups = class_groups or {}
     seen = defaultdict(list)
+    seen_teacher_names = set()
+
+    for teacher in input_teachers:
+        normalized_name = teacher.name.strip().casefold()
+
+        if normalized_name in seen_teacher_names:
+            errors.append({
+                "type": "DUPLICATE_TEACHER_NAME",
+                "message": (
+                    f"Teacher name '{teacher.name}' appears more than once. "
+                    "Each teacher must have a unique name."
+                ),
+                "teacher": teacher.name,
+            })
+        else:
+            seen_teacher_names.add(normalized_name)
 
     for teacher in input_teachers:
         for workload in _input_workloads(teacher):

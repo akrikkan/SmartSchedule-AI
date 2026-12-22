@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from config import settings
 
 # Existing API routers
-from routers import timetables, validation, phase2
+from routers import timetables, validation, phase2, ai_chat
 
 # Preserve existing imports used by other modules and tests
 from schemas import (
@@ -111,14 +111,20 @@ app.add_middleware(
 
 
 # ---------------------------------------------------------
-# EXISTING API ROUTERS
+# API ROUTERS
 # ---------------------------------------------------------
 
+# Existing timetable routes
 app.include_router(timetables.router)
+
+# Existing validation routes
 app.include_router(validation.router)
 
-# Phase 2 API router
+# Existing Phase 2 administration routes
 app.include_router(phase2.router)
+
+# Gemini AI conversational assistant
+app.include_router(ai_chat.router)
 
 
 # ---------------------------------------------------------
@@ -131,6 +137,7 @@ async def root():
         "message": "SmartSchedule AI API",
         "version": "2.0.0",
         "phase2": "enabled",
+        "ai_assistant": "enabled",
         "database_mode": "IN_MEMORY_DRY_RUN",
         "mongo_writes_enabled": False,
     }

@@ -25,6 +25,9 @@ from typing import Any
 from phase1.database.importer import DryRunImporter
 from phase1.database.repository import InMemoryRepository
 
+# Reuse the backend's centralized environment configuration.
+from config import settings
+
 from phase2.services.absence_service import AbsenceService
 from phase2.services.eligibility_service import EligibilityService
 from phase2.services.replacement_optimizer import ReplacementOptimizer
@@ -47,7 +50,7 @@ from phase2.services.admin_management_service import (
 # APPLICATION CONFIGURATION
 # ---------------------------------------------------------
 
-TENANT_ID = "kankeyanodai_al_aqsha"
+TENANT_ID = settings.SMARTSCHEDULE_TENANT_ID
 
 TIMETABLE_ID = "tt_alaqsha_2026_main"
 

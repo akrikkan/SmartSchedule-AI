@@ -38,6 +38,8 @@ _jwk_client: Optional[PyJWKClient] = None
 # ---------------------------------------------------------
 
 def _get_jwk_client() -> PyJWKClient:
+    """Return the cached Clerk JWKS client."""
+
     global _jwk_client
 
     if _jwk_client is None:
@@ -56,7 +58,11 @@ def _get_jwk_client() -> PyJWKClient:
 
 
 def _signing_key_for(token: str):
-    """Retrieve the signing key from Clerk JWKS."""
+    """Retrieve the signing key from Clerk JWKS.
+
+    Malformed or invalid JWTs must return HTTP 401 rather
+    than an unhandled server error.
+    """
 
     try:
         return (
@@ -64,6 +70,13 @@ def _signing_key_for(token: str):
             .get_signing_key_from_jwt(token)
             .key
         )
+
+    except jwt.InvalidTokenError:
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid Clerk token.",
+        )
+
     except jwt.PyJWKClientError:
         raise HTTPException(
             status_code=401,
@@ -90,46 +103,40 @@ class AuthUser:
 # SAFE ROLE EXTRACTION
 # ---------------------------------------------------------
 
-def _role_from_claims(user_id: str, claims: dict) -> str:
-    """Determine the user's role from verified Clerk claims."""
 
-    # 1. Server-controlled administrator allowlist.
+def _role_from_claims(user_id: str, claims: dict) -> str:
+    """Determine the application role from verified Clerk claims.
+
+    Organization membership alone must never grant global application
+    administrator privileges. School organization authorization is
+    handled separately by require_school_admin().
+    """
     admin_user_ids = settings.ADMIN_USER_IDS or []
 
+    # Server-controlled administrator allowlist.
     if user_id in admin_user_ids:
         return "admin"
 
-    # 2. Clerk organization administrator role.
-    organization = claims.get("o") or {}
-
-    if isinstance(organization, dict):
-        organization_role = organization.get("rol")
-
-        if organization_role in ("admin", "org:admin"):
-            return "admin"
-
-    # 3. Top-level role claim.
+    # Preserve the existing application role claim.
     claimed_role = claims.get("role")
-
     if claimed_role in ("admin", "org:admin"):
         return "admin"
 
-    # 4. Clerk public metadata.
+    # Preserve existing Clerk public metadata support.
     public_metadata = claims.get("public_metadata") or {}
-
     if isinstance(public_metadata, dict):
         if public_metadata.get("role") == "admin":
             return "admin"
 
-    # 5. Custom session metadata.
-    # Use only claims configured by a trusted Clerk session-token template.
+    # Preserve existing metadata support.
     metadata = claims.get("metadata") or {}
-
     if isinstance(metadata, dict):
         if metadata.get("role") == "admin":
             return "admin"
 
+    # Organization role alone does not grant global admin access.
     return "user"
+
 
 
 # ---------------------------------------------------------
@@ -197,11 +204,13 @@ def get_current_user(
             options=options,
             leeway=10,
         )
+
     except jwt.ExpiredSignatureError:
         raise HTTPException(
             status_code=401,
             detail="Token expired. Please sign in again.",
         )
+
     except jwt.InvalidTokenError:
         raise HTTPException(
             status_code=401,
@@ -242,6 +251,7 @@ def get_current_user(
     )
 
 
+
 # ---------------------------------------------------------
 # GENERAL ADMINISTRATOR AUTHORIZATION
 # ---------------------------------------------------------
@@ -261,7 +271,7 @@ def require_admin(
 
 
 # ---------------------------------------------------------
-# SCHOOL ORGANIZATION ADMINISTRATOR AUTHORIZATION
+# SCHOOL ORGANIZATION ADMIN AUTHORIZATION
 # ---------------------------------------------------------
 
 def require_school_admin(
@@ -269,14 +279,13 @@ def require_school_admin(
 ) -> AuthUser:
     """Require an administrator of the configured school organization.
 
-    The organization ID and role are read only from the verified
-    Clerk session-token claims. A server-side allowlist alone cannot
-    bypass the organization membership and organization-role checks.
+    Organization membership and organization role must come
+    from verified Clerk session-token claims.
     """
 
     expected_organization_id = settings.CLERK_ORGANIZATION_ID
 
-    # Fail closed if the school organization is not configured.
+    # Fail closed if school organization is not configured.
     if not expected_organization_id:
         raise HTTPException(
             status_code=503,
@@ -297,14 +306,14 @@ def require_school_admin(
     organization_id = organization.get("id")
     organization_role = organization.get("rol")
 
-    # Require membership in the exact configured Clerk organization.
+    # Require membership in the exact configured organization.
     if organization_id != expected_organization_id:
         raise HTTPException(
             status_code=403,
             detail="Access to this school organization is denied.",
         )
 
-    # Require an administrator role within that organization.
+    # Require organization administrator role.
     if organization_role not in ("admin", "org:admin"):
         raise HTTPException(
             status_code=403,
@@ -314,7 +323,7 @@ def require_school_admin(
             ),
         )
 
-    # Preserve the application's existing administrator role check.
+    # Preserve existing application administrator check.
     if not user.is_admin:
         raise HTTPException(
             status_code=403,

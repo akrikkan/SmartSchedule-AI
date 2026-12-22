@@ -13,8 +13,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import date as Date, datetime, timezone
 from typing import Any, Literal, Optional
-
-from pydantic import BaseModel, Field, validator
+from pydantic import BaseModel, Field, field_validator
 
 
 def utc_now_iso() -> str:
@@ -22,9 +21,22 @@ def utc_now_iso() -> str:
 
 
 def validate_school_date(value: str) -> Date:
-    """Validate a real school date (Monday-Friday)."""
+    """Validate a real school date in YYYY-MM-DD format (Monday-Friday)."""
+
+    if (
+        not isinstance(value, str)
+        or len(value) != 10
+        or value[4] != "-"
+        or value[7] != "-"
+    ):
+        raise ValueError("Invalid date. Use YYYY-MM-DD.")
+
     try:
         parsed = Date.fromisoformat(value)
+
+        if parsed.isoformat() != value:
+            raise ValueError
+
     except (TypeError, ValueError):
         raise ValueError("Invalid date. Use YYYY-MM-DD.")
 
@@ -180,12 +192,14 @@ class AbsenceCreateRequest(BaseModel):
     teacher_id: str
     reason: Optional[str] = None
 
-    @validator("date")
+    @field_validator("date")
+    @classmethod
     def validate_date(cls, value: str) -> str:
         validate_school_date(value)
         return value
 
-    @validator("teacher_id")
+    @field_validator("teacher_id")
+    @classmethod
     def validate_teacher_id(cls, value: str) -> str:
         if not value or not value.strip():
             raise ValueError("teacher_id is required.")
